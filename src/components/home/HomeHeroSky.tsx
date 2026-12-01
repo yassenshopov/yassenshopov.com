@@ -191,6 +191,167 @@ const CLOUD_ASCII_LETTERS = 'aceorstwxzmnluvijdfghkpbqy';
 const CLOUD_ASCII_SYMBOLS = '`.,:;+*#@()';
 const CLOUD_ASCII_TRAIL = '.,:;*+';
 
+const AURORA_ASCII_LETTERS = 'aceorstwxzmnluvijdfghkpbqy';
+const AURORA_ASCII_SYMBOLS = '`.,:;*+#@()';
+
+type AuroraFieldSample = {
+  alpha: number;
+  bright: number;
+  purple: number;
+  shape: number;
+};
+
+type AuroraLayer = {
+  base: number;
+  amp: number;
+  reach: number;
+  weight: number;
+  layer: number;
+};
+
+/** Stacked curtain sheets — lower edge wanders in x, light fades upward. */
+const AURORA_LAYERS: AuroraLayer[] = [
+  { base: 0.36, amp: 0.06, reach: 0.38, weight: 0.82, layer: 0 },
+  { base: 0.3, amp: 0.051, reach: 0.34, weight: 0.58, layer: 1 },
+  { base: 0.24, amp: 0.044, reach: 0.28, weight: 0.4, layer: 2 },
+];
+
+function auroraCurtainEdge(noise: Noise3, u: number, z: number, layer: AuroraLayer) {
+  const li = layer.layer;
+  const drift = z * 0.32 + li * 2.7;
+  const wave =
+    (noise(u * 1.65 + drift * 0.78, drift * 0.52, li) - 0.5) * 2 +
+    (noise(u * 5.4 + 11 + li, drift * 0.68 + 4, li + 3) - 0.5) * 0.72;
+  return layer.base + wave * layer.amp;
+}
+
+/** Bright folds along x — constant through the column (vertical rays). */
+function auroraCurtainFold(noise: Noise3, u: number, z: number, layer: number) {
+  const n = fbm3(noise, u * 9.2 - z * 0.36, layer * 4.6 + z * 0.22, z * 0.16 + 8, 3);
+  return Math.pow(smoothstep(0.18, 0.82, n), 1.55);
+}
+
+/** Ray height flicker — sampled on x (+ edge warp), not y. */
+function auroraRayStrength(noise: Noise3, u: number, z: number, edgeWarp: number, layer: number) {
+  const coarse = fbm3(noise, u * 2.4 + edgeWarp * 0.9 + z * 0.12, z * 0.24 + layer, z, 2);
+  const fine = noise(u * 16 + edgeWarp * 2.6 + z * 0.4, z * 0.55 + layer * 1.3, layer + 5);
+  return clamp01(0.44 + coarse * 0.36 + (fine - 0.5) * 0.5);
+}
+
+function sampleAuroraField(
+  noise: Noise3,
+  z: number,
+  u: number,
+  v: number,
+  _w: number,
+  _h: number
+): AuroraFieldSample | null {
+  if (v > 0.62) return null;
+
+  let alpha = 0;
+  let bright = 0;
+  let purple = 0;
+  let shape = 0;
+
+  for (const layer of AURORA_LAYERS) {
+    const edge = auroraCurtainEdge(noise, u, z, layer);
+    const up = edge - v;
+    if (up < -0.03) continue;
+
+    const edgeWarp = (noise(u * 2.4 + z * 0.26, z * 0.22 + layer.layer, layer.layer) - 0.5) * 0.18;
+    const fold = auroraCurtainFold(noise, u + edgeWarp, z, layer.layer);
+    if (fold < 0.03) continue;
+
+    const rays = auroraRayStrength(noise, u, z, edgeWarp, layer.layer);
+    const height = layer.reach * (0.5 + 0.72 * rays);
+    const s = clamp01(up / Math.max(0.001, height));
+
+    const body = smoothstep(-0.015, 0.035, up) * Math.pow(1 - s, 1.58);
+    const seam = Math.exp(-up / 0.032) * 0.36;
+    const envelope = clamp01((body + seam) * fold);
+
+    const ripple = Math.sin(u * 28 + z * 2.8 + edge * 32);
+    const shimmer = 0.7 + 0.3 * ripple;
+    const layerAlpha = envelope * layer.weight * shimmer * (0.42 + 0.58 * (1 - s * 0.55));
+    if (layerAlpha <= 0.01) continue;
+
+    const layerBright = clamp01(0.32 + seam * 1.1 + body * 0.55 + (1 - s) * 0.28);
+    const layerPurple = clamp01(s * 0.78 + edgeWarp * 2.5);
+
+    alpha += layerAlpha;
+    bright = Math.max(bright, layerBright);
+    purple = Math.max(purple, layerPurple);
+    shape = Math.max(shape, envelope);
+  }
+
+  alpha = clamp01(alpha);
+  if (alpha <= 0.016) return null;
+
+  const edgeTint = clamp01(
+    fbm3(noise, u * 1.8 + 3, z * 0.06, z + 1, 2) * smoothstep(0.15, 0.55, Math.abs(u - 0.5) * 2)
+  );
+  purple = clamp01(purple * 0.7 + edgeTint * 0.45);
+
+  return { alpha, bright, purple, shape };
+}
+
+function paintAuroraAscii(target: HTMLCanvasElement, noise: Noise3, z: number) {
+  const w = target.width;
+  const h = target.height;
+  const ctx = target.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  const cell = 3;
+  const cols = Math.ceil(w / cell);
+  const rows = Math.ceil(h / cell);
+  ctx.font = `500 ${cell}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+  ctx.textBaseline = 'top';
+
+  const deep = [12, 48, 58];
+  const green = [45, 212, 158];
+  const peak = [134, 239, 196];
+  const violet = [147, 112, 236];
+
+  for (let row = 0; row < rows; row += 1) {
+    const v = (row + 0.5) / rows;
+    for (let col = 0; col < cols; col += 1) {
+      const u = (col + 0.5) / cols;
+      const sample = sampleAuroraField(noise, z, u, v, w, h);
+      if (!sample) continue;
+
+      const { alpha, bright, purple, shape } = sample;
+      const jitter = noise(col * 0.71, row * 0.83, z * 2.3);
+      const t = clamp01(shape * 0.78 + jitter * 0.22);
+      let ch: string;
+      if (jitter < 0.22) {
+        const symIdx = Math.min(
+          AURORA_ASCII_SYMBOLS.length - 1,
+          Math.floor(t * AURORA_ASCII_SYMBOLS.length)
+        );
+        ch = AURORA_ASCII_SYMBOLS[symIdx];
+      } else {
+        const letIdx = Math.min(
+          AURORA_ASCII_LETTERS.length - 1,
+          Math.floor(t * AURORA_ASCII_LETTERS.length)
+        );
+        ch = AURORA_ASCII_LETTERS[letIdx];
+      }
+
+      const mixPeak = clamp01((bright - 0.45) * 1.8);
+      const mixViolet = purple * (1 - mixPeak * 0.65);
+      let r = Math.round(deep[0] + (green[0] - deep[0]) * bright + (peak[0] - green[0]) * mixPeak);
+      let g = Math.round(deep[1] + (green[1] - deep[1]) * bright + (peak[1] - green[1]) * mixPeak);
+      let b = Math.round(deep[2] + (green[2] - deep[2]) * bright + (peak[2] - green[2]) * mixPeak);
+      r = Math.round(r + (violet[0] - r) * mixViolet * 0.42);
+      g = Math.round(g + (violet[1] - g) * mixViolet * 0.35);
+      b = Math.round(b + (violet[2] - b) * mixViolet * 0.55);
+
+      ctx.fillStyle = `rgba(${r},${g},${b},${Math.min(1, alpha * 1.02)})`;
+      ctx.fillText(ch, col * cell, row * cell);
+    }
+  }
+}
+
 /* Paint one cloud as a grid of white monospace glyphs (morphs each frame via z). */
 function paintCloudAscii(target: HTMLCanvasElement, noise: Noise3, p: CloudParams, z: number) {
   const w = target.width;
@@ -377,16 +538,20 @@ export function HomeHeroSky() {
   const reduce = useReducedMotion();
   const nearStars = useMemo(() => buildStarField(70, 12345, 1.1), []);
   const farStars = useMemo(() => buildStarField(120, 98765, 0.4), []);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cloudCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const auroraCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const canvasEl = canvasRef.current;
-    if (!canvasEl) return;
-    const context = canvasEl.getContext('2d');
-    if (!context) return;
-    // Non-null aliases so the animation closures keep the narrowed types.
-    const canvas = canvasEl;
-    const ctx = context;
+    const cloudCanvasEl = cloudCanvasRef.current;
+    const auroraCanvasEl = auroraCanvasRef.current;
+    if (!cloudCanvasEl || !auroraCanvasEl) return;
+    const cloudContext = cloudCanvasEl.getContext('2d');
+    const auroraContext = auroraCanvasEl.getContext('2d');
+    if (!cloudContext || !auroraContext) return;
+    const canvas = cloudCanvasEl;
+    const ctx = cloudContext;
+    const auroraCanvas = auroraCanvasEl;
+    const auroraCtx = auroraContext;
 
     const root = document.documentElement;
     let raf = 0;
@@ -412,6 +577,9 @@ export function HomeHeroSky() {
     // slice (zSpeed) so the interior morphs continuously and fluidly. zSpeed is
     // tiny on purpose — a gentle, barely-there billow.
     const zSpeed = 0.05;
+    const auroraZSpeed = 0.14;
+    const auroraNoise = makeNoise3(7731);
+    let auroraBuf: HTMLCanvasElement | null = null;
     let t = 0;
 
     function build() {
@@ -467,20 +635,42 @@ export function HomeHeroSky() {
           opacity: def.opacity,
         };
       });
+
+      auroraCanvas.width = Math.floor(W * dpr);
+      auroraCanvas.height = Math.floor(H * dpr);
+      auroraCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      auroraCtx.imageSmoothingEnabled = false;
+
+      const iw = Math.min(Math.max(220, Math.round(W * 0.52)), 480);
+      const ih = Math.min(Math.max(140, Math.round(H * 0.48)), 320);
+      if (!auroraBuf) {
+        auroraBuf = document.createElement('canvas');
+      }
+      auroraBuf.width = iw;
+      auroraBuf.height = ih;
     }
 
     function isLight() {
       return !root.classList.contains('dark') && !root.classList.contains('olive');
     }
 
+    function isDark() {
+      return root.classList.contains('dark');
+    }
+
     function paintStatic() {
       ctx.clearRect(0, 0, W, H);
-      if (!isLight()) return;
-      for (const c of clouds) {
-        ctx.globalAlpha = c.opacity;
-        ctx.drawImage(c.buf, c.x, c.y, c.w, c.h);
+      auroraCtx.clearRect(0, 0, W, H);
+      if (isLight()) {
+        for (const c of clouds) {
+          ctx.globalAlpha = c.opacity;
+          ctx.drawImage(c.buf, c.x, c.y, c.w, c.h);
+        }
+        ctx.globalAlpha = 1;
+      } else if (isDark() && auroraBuf) {
+        paintAuroraAscii(auroraBuf, auroraNoise, 0);
+        auroraCtx.drawImage(auroraBuf, 0, 0, W, H);
       }
-      ctx.globalAlpha = 1;
     }
 
     let last = performance.now();
@@ -490,6 +680,7 @@ export function HomeHeroSky() {
       last = now;
       t += dt;
       ctx.clearRect(0, 0, W, H);
+      auroraCtx.clearRect(0, 0, W, H);
       if (isLight()) {
         const z = t * zSpeed;
         for (const c of clouds) {
@@ -500,6 +691,10 @@ export function HomeHeroSky() {
           ctx.drawImage(c.buf, c.x, c.y, c.w, c.h);
         }
         ctx.globalAlpha = 1;
+      } else if (isDark() && auroraBuf) {
+        const z = t * auroraZSpeed;
+        paintAuroraAscii(auroraBuf, auroraNoise, z);
+        auroraCtx.drawImage(auroraBuf, 0, 0, W, H);
       }
       raf = requestAnimationFrame(frame);
     }
@@ -543,12 +738,19 @@ export function HomeHeroSky() {
             backgroundSize: '20px 20px',
           }}
         />
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+        <canvas ref={cloudCanvasRef} className="absolute inset-0 h-full w-full" />
       </div>
 
-      {/* ----------------------------- DARK: flat night sky + stars ----------------------------- */}
+      {/* ----------------------------- DARK: night sky + stars + procedural aurora ----------------------------- */}
       <div className="absolute inset-0 opacity-0 transition-opacity duration-700 dark:opacity-100">
         <div className="absolute inset-0" style={{ backgroundColor: 'var(--background)' }} />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(90% 55% at 50% 8%, oklch(0.42 0.12 175 / 0.14) 0%, transparent 62%), radial-gradient(70% 45% at 18% 12%, oklch(0.38 0.1 290 / 0.08) 0%, transparent 58%), radial-gradient(65% 40% at 82% 10%, oklch(0.4 0.09 165 / 0.1) 0%, transparent 55%)',
+          }}
+        />
         <div
           className="hero-stars"
           style={
@@ -577,6 +779,7 @@ export function HomeHeroSky() {
             } as CSSProperties
           }
         />
+        <canvas ref={auroraCanvasRef} className="absolute inset-0 h-full w-full" />
       </div>
 
       {/* ----------------------------- OLIVE: canopy + falling leaves ----------------------------- */}
