@@ -25,6 +25,8 @@ export interface LibraryEntry {
 
 export interface LibraryItem {
   id: string;
+  /** URL segment for `/library/[slug]`; assigned when the catalogue is loaded server-side. */
+  slug?: string;
   title: string;
   author?: string;
   director?: string;

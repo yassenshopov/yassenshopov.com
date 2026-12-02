@@ -1,10 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Search, X, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
-import dynamic from 'next/dynamic';
 import Layout from '@/components/Layout';
 import { TIERS } from '@/data/library-tiers';
 import LibraryHero from '@/components/library/LibraryHero';
@@ -23,10 +22,9 @@ import { entryTimestamp, type LibraryEntry, type LibraryItem } from '@/data/libr
 import {
   getPrimaryEntryForYear,
   lastItemIndexForLibraryYear,
+  libraryItemHref,
   LIBRARY_UNDATED_YEAR,
 } from '@/lib/library-utils';
-
-const LibraryModal = dynamic(() => import('@/components/library/LibraryModal'), { ssr: false });
 
 const UNDATED_KEY = LIBRARY_UNDATED_YEAR;
 
@@ -109,8 +107,6 @@ export function LibraryView({ items }: { items: LibraryItem[] }) {
   const {
     category,
     setCategory,
-    selectedItem,
-    setSelectedItem,
     searchQuery,
     setSearchQuery,
     itemsToShow,
@@ -120,19 +116,10 @@ export function LibraryView({ items }: { items: LibraryItem[] }) {
     allSortedItems,
     hasMoreItems,
     allItems,
-    getCreatorLabel,
-    getStatusColor,
     getStatistics,
-    getRelatedItems,
-    getSeriesInfo,
-    getRelationshipLabel,
-    navigateToItem,
     loadMoreRef,
-    isTransitioning,
     revealItemsUpTo,
   } = useLibrary(items);
-
-  const [selectedEntryIndex, setSelectedEntryIndex] = useState<number | null>(null);
 
   const overallStats = useMemo(() => getStatistics(allItems), [getStatistics, allItems]);
 
@@ -210,22 +197,8 @@ export function LibraryView({ items }: { items: LibraryItem[] }) {
     return () => observer.disconnect();
   }, [allSortedItems.length, itemsToShow, isLoadingMore, showMoreItems, loadMoreRef]);
 
-  // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (selectedItem) {
-        if (event.key === 'ArrowLeft') {
-          event.preventDefault();
-          navigateToItem('prev');
-        } else if (event.key === 'ArrowRight') {
-          event.preventDefault();
-          navigateToItem('next');
-        } else if (event.key === 'Escape') {
-          setSelectedItem(null);
-        }
-        return;
-      }
-
       if (event.target instanceof HTMLInputElement) return;
 
       if (event.key === '/') {
@@ -239,7 +212,7 @@ export function LibraryView({ items }: { items: LibraryItem[] }) {
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selectedItem, navigateToItem, setSelectedItem]);
+  }, []);
 
   return (
     <Layout>
@@ -330,12 +303,10 @@ export function LibraryView({ items }: { items: LibraryItem[] }) {
                         key={`${occ.item.id}-${occ.yearKey}`}
                         item={occ.item}
                         entry={occ.entry}
-                        onItemClick={(item) => {
-                          setSelectedItem(item);
-                          setSelectedEntryIndex(
-                            occ.entryIndex !== undefined ? occ.entryIndex : null
-                          );
-                        }}
+                        href={libraryItemHref(
+                          occ.item,
+                          occ.entryIndex !== undefined ? occ.entryIndex : null
+                        )}
                       />
                     ))}
                   </div>
@@ -378,27 +349,6 @@ export function LibraryView({ items }: { items: LibraryItem[] }) {
           )}
         </div>
       </section>
-
-      <LibraryModal
-        selectedItem={selectedItem}
-        selectedEntryIndex={selectedEntryIndex}
-        onClose={() => {
-          setSelectedItem(null);
-          setSelectedEntryIndex(null);
-        }}
-        onNavigate={navigateToItem}
-        isTransitioning={isTransitioning}
-        sortedItems={sortedItems}
-        getCreatorLabel={getCreatorLabel}
-        getStatusColor={getStatusColor}
-        getRelatedItems={getRelatedItems}
-        getSeriesInfo={getSeriesInfo}
-        getRelationshipLabel={getRelationshipLabel}
-        onSelectItem={(item) => {
-          setSelectedItem(item);
-          setSelectedEntryIndex(null);
-        }}
-      />
     </Layout>
   );
 }

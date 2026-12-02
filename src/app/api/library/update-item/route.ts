@@ -4,7 +4,7 @@
  *   POST /api/library/update-item
  *     application/json:
  *       id     – current LibraryItem id
- *       patch  – { id?: string } (only the rename case is supported for now)
+ *       patch  – { id?: string, notes?: string | null } (rename and/or item-level notes)
  *
  * When renaming an id, all `relationships` references (`prequel`, `sequel`,
  * `related[]`, `sameUniverse[]`, `adaptations[]`, `basedOn[]`) on every other
@@ -14,6 +14,7 @@
  * update-entry routes when the library data is locked down.
  */
 import { type NextRequest, NextResponse } from 'next/server';
+import { isEmptyDelete } from '@/lib/library-entry-validation';
 import {
   productionGuard,
   sameOriginGuard,
@@ -85,22 +86,39 @@ export async function POST(req: NextRequest) {
     return jsonError('id and patch are required', 400);
   }
 
-  const knownKeys = new Set(['id']);
+  const knownKeys = new Set(['id', 'notes']);
   for (const key of Object.keys(patch)) {
     if (!knownKeys.has(key)) {
       return jsonError(`unsupported field "${key}"`, 400);
     }
   }
 
-  const newId = typeof patch.id === 'string' ? patch.id.trim() : undefined;
-  if (newId === undefined) {
+  const hasIdPatch = Object.prototype.hasOwnProperty.call(patch, 'id');
+  const hasNotesPatch = Object.prototype.hasOwnProperty.call(patch, 'notes');
+
+  if (!hasIdPatch && !hasNotesPatch) {
     return jsonError('nothing to update', 400);
   }
-  if (newId === '') {
-    return jsonError('id cannot be empty', 400);
+
+  let newId: string | undefined;
+  if (hasIdPatch) {
+    if (typeof patch.id !== 'string') {
+      return jsonError('invalid value for "id"', 400);
+    }
+    newId = patch.id.trim();
+    if (newId === '') {
+      return jsonError('id cannot be empty', 400);
+    }
+    if (!ID_PATTERN.test(newId)) {
+      return jsonError('id can only contain letters, digits, dot, underscore, and hyphen', 400);
+    }
   }
-  if (!ID_PATTERN.test(newId)) {
-    return jsonError('id can only contain letters, digits, dot, underscore, and hyphen', 400);
+
+  if (hasNotesPatch) {
+    const notesVal = patch.notes;
+    if (!isEmptyDelete(notesVal) && typeof notesVal !== 'string') {
+      return jsonError('invalid value for "notes"', 400);
+    }
   }
 
   try {
@@ -111,20 +129,30 @@ export async function POST(req: NextRequest) {
         return jsonError('item not found', 404);
       }
 
-      if (newId === id) {
-        return NextResponse.json({ ok: true, id, unchanged: true });
+      if (hasNotesPatch) {
+        const notesVal = patch.notes;
+        if (isEmptyDelete(notesVal)) {
+          delete item.notes;
+        } else {
+          item.notes = notesVal as string;
+        }
       }
 
-      if (items.some((i) => i.id === newId)) {
-        return jsonError(`another item already uses id "${newId}"`, 409);
+      if (hasIdPatch && newId !== id) {
+        if (items.some((i) => i.id === newId)) {
+          return jsonError(`another item already uses id "${newId}"`, 409);
+        }
+        item.id = newId;
+        rewriteRelationshipIds(items, id, newId);
       }
-
-      item.id = newId;
-      rewriteRelationshipIds(items, id, newId);
 
       await writeLibraryItems(items);
 
-      return NextResponse.json({ ok: true, id: newId });
+      return NextResponse.json({
+        ok: true,
+        id: hasIdPatch && newId !== id ? newId : item.id,
+        notes: typeof item.notes === 'string' ? item.notes : null,
+      });
     });
   } catch (err) {
     return jsonError(err instanceof Error ? err.message : 'could not update item', 500);

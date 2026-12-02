@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Space_Grotesk, Great_Vibes, Outfit } from 'next/font/google';
+import { Inter, Space_Grotesk, Great_Vibes, Outfit, Caveat } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { Toaster } from 'sonner';
@@ -22,6 +22,12 @@ const outfit = Outfit({
   subsets: ['latin'],
   weight: ['300', '400', '500', '600', '700', '800'],
   variable: '--font-outfit',
+  display: 'swap',
+});
+const caveat = Caveat({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-scribble',
   display: 'swap',
 });
 
@@ -124,7 +130,7 @@ export default function RootLayout({
       // transitions by default; this opt-in keeps navigations scrolling to the
       // top instantly while in-page anchors still scroll smoothly.
       data-scroll-behavior="smooth"
-      className={`${inter.variable} ${spaceGrotesk.variable} ${greatVibes.variable} ${outfit.variable}`}
+      className={`${inter.variable} ${spaceGrotesk.variable} ${greatVibes.variable} ${outfit.variable} ${caveat.variable}`}
     >
       <head>
         <script

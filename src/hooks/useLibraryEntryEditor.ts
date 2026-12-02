@@ -101,6 +101,7 @@ export function useLibraryEntryEditor(
 ) {
   const [entriesOverride, setEntriesOverride] = useState<LibraryEntry[] | null>(null);
   const [idOverride, setIdOverride] = useState<string | null>(null);
+  const [itemNotesOverride, setItemNotesOverride] = useState<string | null | undefined>(undefined);
   const [draft, setDraft] = useState<DraftEntry>(() => seedDraft(selectedItem, selectedEntryIndex));
   const [draftId, setDraftId] = useState(selectedItem.id);
   const [isSaving, setIsSaving] = useState(false);
@@ -108,20 +109,31 @@ export function useLibraryEntryEditor(
   useEffect(() => {
     setEntriesOverride(null);
     setIdOverride(null);
+    setItemNotesOverride(undefined);
     setDraft(seedDraft(selectedItem, selectedEntryIndex));
     setDraftId(selectedItem.id);
   }, [selectedItem, selectedEntryIndex]);
 
   const displayItem: LibraryItem = useMemo(() => {
-    if (!entriesOverride && !idOverride) return selectedItem;
+    const hasItemNotesOverride = itemNotesOverride !== undefined;
+    if (!entriesOverride && !idOverride && !hasItemNotesOverride) return selectedItem;
 
     const base: LibraryItem = idOverride ? { ...selectedItem, id: idOverride } : selectedItem;
-    if (!entriesOverride) return base;
+    const withNotes: LibraryItem =
+      itemNotesOverride === undefined
+        ? base
+        : itemNotesOverride === null
+          ? (() => {
+              const { notes: _notes, ...rest } = base;
+              return rest as LibraryItem;
+            })()
+          : { ...base, notes: itemNotesOverride };
+    if (!entriesOverride) return withNotes;
 
     const latest = getLatestEntry(entriesOverride);
-    if (!latest) return { ...base, entries: entriesOverride };
+    if (!latest) return { ...withNotes, entries: entriesOverride };
     return {
-      ...base,
+      ...withNotes,
       entries: entriesOverride,
       status: latest.status,
       rating: latest.rating ?? null,
@@ -129,9 +141,10 @@ export function useLibraryEntryEditor(
       dateStarted: latest.dateStarted,
       notes: latest.notes,
     };
-  }, [selectedItem, entriesOverride, idOverride]);
+  }, [selectedItem, entriesOverride, idOverride, itemNotesOverride]);
 
-  const canEdit = process.env.NODE_ENV === 'development' && (displayItem.entries?.length ?? 0) > 0;
+  const canEdit = process.env.NODE_ENV === 'development';
+  const hasEntries = (displayItem.entries?.length ?? 0) > 0;
 
   const original = useMemo(
     () => seedDraft(displayItem, selectedEntryIndex),
@@ -155,22 +168,39 @@ export function useLibraryEntryEditor(
     const toastId = toast.loading('Saving\u2026');
     try {
       if (Object.keys(entryPatch).length > 0) {
-        const saveIndex = resolveSaveEntryIndex(displayItem, selectedEntryIndex);
-        const res = await fetch('/api/library/update-entry', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            id: displayItem.id,
-            entryIndex: saveIndex,
-            patch: entryPatch,
-          }),
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
-        const savedEntry = body.entry as LibraryEntry;
-        const savedIndex = body.entryIndex as number;
-        const baseEntries = displayItem.entries ?? [];
-        setEntriesOverride(baseEntries.map((e, i) => (i === savedIndex ? savedEntry : e)));
+        if (hasEntries) {
+          const saveIndex = resolveSaveEntryIndex(displayItem, selectedEntryIndex);
+          const res = await fetch('/api/library/update-entry', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              id: displayItem.id,
+              entryIndex: saveIndex,
+              patch: entryPatch,
+            }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+          const savedEntry = body.entry as LibraryEntry;
+          const savedIndex = body.entryIndex as number;
+          const baseEntries = displayItem.entries ?? [];
+          setEntriesOverride(baseEntries.map((e, i) => (i === savedIndex ? savedEntry : e)));
+        } else if (entryPatch.notes !== undefined) {
+          const res = await fetch('/api/library/update-item', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              id: displayItem.id,
+              patch: { notes: entryPatch.notes },
+            }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+          const savedNotes = body.notes;
+          setItemNotesOverride(typeof savedNotes === 'string' ? savedNotes : null);
+        } else {
+          throw new Error('This item has no engagement entries; only notes can be saved here.');
+        }
       }
 
       if (idDirty) {
@@ -192,7 +222,7 @@ export function useLibraryEntryEditor(
     } finally {
       setIsSaving(false);
     }
-  }, [isDirty, isSaving, draft, original, draftId, displayItem, selectedEntryIndex]);
+  }, [isDirty, isSaving, draft, original, draftId, displayItem, selectedEntryIndex, hasEntries]);
 
   return {
     displayItem,

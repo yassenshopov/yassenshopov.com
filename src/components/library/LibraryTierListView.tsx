@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import {
   LibraryTabList,
@@ -11,7 +11,6 @@ import {
   libraryTabSizeClass,
 } from '@/components/library/LibraryTabBar';
 import { toast } from 'sonner';
-import dynamic from 'next/dynamic';
 import Layout from '@/components/Layout';
 import LibraryTierList from '@/components/library/LibraryTierList';
 import { type LibraryItem } from '@/data/library';
@@ -26,15 +25,7 @@ import {
   type TierBoardId,
   type TierData,
 } from '@/data/library-tiers';
-import {
-  getCreatorLabel,
-  getStatusColor,
-  getRelatedItems as getRelatedItemsUtil,
-  getSeriesInfo as getSeriesInfoUtil,
-  getRelationshipLabel,
-} from '@/lib/library-utils';
-
-const LibraryModal = dynamic(() => import('@/components/library/LibraryModal'), { ssr: false });
+import { libraryItemHref } from '@/lib/library-utils';
 
 const TIER_EDIT_ENABLED = process.env.NODE_ENV === 'development';
 
@@ -53,6 +44,7 @@ export function LibraryTierListView({ items: allItems }: { items: LibraryItem[] 
 }
 
 function LibraryTierListContent({ allItems }: { allItems: LibraryItem[] }) {
+  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const boardParam = searchParams.get('board');
@@ -60,8 +52,6 @@ function LibraryTierListContent({ allItems }: { allItems: LibraryItem[] }) {
   const [board, setBoard] = useState<TierBoardId>(() =>
     isBoardId(boardParam) ? boardParam : 'fiction'
   );
-  const [selectedItem, setSelectedItem] = useState<LibraryItem | null>(null);
-  const [isTransitioning, setIsTransitioning] = useState(false);
   // Full tier state lives here so drag edits survive board switches in a
   // session (the imported JSON is only re-seeded on a full reload).
   const [tierState, setTierState] = useState<TierData>(() => structuredClone(tierData));
@@ -91,32 +81,9 @@ function LibraryTierListContent({ allItems }: { allItems: LibraryItem[] }) {
     [allItems, board]
   );
 
-  // Ordered display order in the visible tiers (used for modal prev/next).
-  const orderedItems = useMemo(() => {
-    const layout = materializeBoard(items, tierState[board]);
-    const byId = new Map(items.map((i) => [i.id, i] as const));
-    const out: LibraryItem[] = [];
-    for (const key of TIER_KEYS) {
-      for (const id of layout[key] ?? []) {
-        const found = byId.get(id);
-        if (found) out.push(found);
-      }
-    }
-    return out;
-  }, [items, tierState, board]);
-
   const boardLayout = useMemo(
     () => materializeBoard(items, tierState[board]),
     [items, tierState, board]
-  );
-
-  const getRelatedItems = useCallback(
-    (item: LibraryItem, limit?: number) => getRelatedItemsUtil(item, allItems, limit),
-    [allItems]
-  );
-  const getSeriesInfo = useCallback(
-    (item: LibraryItem) => getSeriesInfoUtil(item, allItems),
-    [allItems]
   );
 
   const handleMove = useCallback(
@@ -156,24 +123,7 @@ function LibraryTierListContent({ allItems }: { allItems: LibraryItem[] }) {
     [board, items, tierState]
   );
 
-  const navigateToItem = useCallback(
-    (direction: 'prev' | 'next') => {
-      setSelectedItem((current) => {
-        if (!current) return current;
-        const list = orderedItems;
-        const index = list.findIndex((i) => i.id === current.id);
-        if (index === -1) return current;
-        const nextIndex =
-          direction === 'prev'
-            ? (index - 1 + list.length) % list.length
-            : (index + 1) % list.length;
-        return list[nextIndex];
-      });
-      setIsTransitioning(true);
-      requestAnimationFrame(() => setIsTransitioning(false));
-    },
-    [orderedItems]
-  );
+  const openItem = useCallback((item: LibraryItem) => router.push(libraryItemHref(item)), [router]);
 
   return (
     <Layout>
@@ -260,25 +210,11 @@ function LibraryTierListContent({ allItems }: { allItems: LibraryItem[] }) {
           boardId={board}
           items={items}
           board={boardLayout}
-          onItemClick={setSelectedItem}
+          onItemClick={openItem}
           onMove={handleMove}
           editable={TIER_EDIT_ENABLED}
         />
       </section>
-
-      <LibraryModal
-        selectedItem={selectedItem}
-        onClose={() => setSelectedItem(null)}
-        onNavigate={navigateToItem}
-        isTransitioning={isTransitioning}
-        sortedItems={orderedItems}
-        getCreatorLabel={getCreatorLabel}
-        getStatusColor={getStatusColor}
-        getRelatedItems={getRelatedItems}
-        getSeriesInfo={getSeriesInfo}
-        getRelationshipLabel={getRelationshipLabel}
-        onSelectItem={setSelectedItem}
-      />
     </Layout>
   );
 }

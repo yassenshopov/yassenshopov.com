@@ -5,12 +5,17 @@ import Image from 'next/image';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 interface LibraryModalCoverCarouselProps {
   images: string[];
   alt: string;
   onActiveImageChange?: (src: string) => void;
   fallbackIcon?: React.ReactNode;
+  /** Applied to the poster frame (e.g. rounded corners on the item page). */
+  frameClassName?: string;
+  /** `cover` fills the frame for a uniform size; `contain` shows the full artwork (modal). */
+  imageFit?: 'contain' | 'cover';
 }
 
 const slideEase = [0.32, 0.72, 0, 1] as const;
@@ -20,6 +25,8 @@ export default function LibraryModalCoverCarousel({
   alt,
   onActiveImageChange,
   fallbackIcon,
+  frameClassName,
+  imageFit = 'contain',
 }: LibraryModalCoverCarouselProps) {
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(0);
@@ -50,9 +57,11 @@ export default function LibraryModalCoverCarousel({
   return (
     <div className="w-full max-w-[14rem] sm:max-w-[15.5rem] md:max-w-none">
       <div
-        className={`relative w-44 h-[17.5rem] sm:w-52 sm:h-[21rem] md:w-56 md:h-[22.5rem] overflow-hidden ${
-          active ? '' : 'bg-muted dark:bg-black'
-        }`}
+        className={cn(
+          'relative aspect-2/3 w-44 shrink-0 overflow-hidden sm:w-52 md:w-56',
+          'bg-muted dark:bg-black',
+          frameClassName
+        )}
       >
         <AnimatePresence initial={false} custom={direction} mode="popLayout">
           {active ? (
@@ -78,7 +87,7 @@ export default function LibraryModalCoverCarousel({
                 alt={hasMultiple ? `${alt} — poster ${index + 1}` : alt}
                 fill
                 sizes="(min-width: 768px) 224px, 176px"
-                className="object-contain"
+                className={imageFit === 'cover' ? 'object-cover object-center' : 'object-contain'}
                 priority
               />
             </motion.div>

@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import itemsData from './library-items.json';
 import { getLatestEntry, type LibraryItem } from './library';
+import { assignLibrarySlugs } from '@/lib/library-slug';
 
 /**
  * Server-only library catalogue.
@@ -86,9 +87,24 @@ function projectLibraryItem(raw: z.infer<typeof libraryItemSchema>): LibraryItem
 }
 
 const parsed = z.array(libraryItemSchema).parse(itemsData);
-const items: LibraryItem[] = parsed.map(projectLibraryItem);
+const slugById = assignLibrarySlugs(parsed);
+
+const items: LibraryItem[] = parsed.map((raw) => ({
+  ...projectLibraryItem(raw),
+  slug: slugById.get(raw.id)!,
+}));
+
+const itemBySlug = new Map<string, LibraryItem>(items.map((item) => [item.slug!, item]));
 
 /** The validated, work-level library catalogue. Server-only. */
 export function getLibraryItems(): LibraryItem[] {
   return items;
+}
+
+export function getAllLibrarySlugs(): string[] {
+  return items.map((item) => item.slug!);
+}
+
+export function getLibraryItemBySlug(slug: string): LibraryItem | undefined {
+  return itemBySlug.get(slug);
 }

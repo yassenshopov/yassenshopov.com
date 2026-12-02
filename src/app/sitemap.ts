@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { getAllPosts } from '@/lib/blog';
+import { getAllLibrarySlugs } from '@/data/library.server';
 
 const SITE_URL = 'https://yassenshopov.com';
 
@@ -68,5 +69,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.6,
   }));
 
-  return [...staticRoutes, ...blogRoutes];
+  const libraryItemRoutes: MetadataRoute.Sitemap = getAllLibrarySlugs().map((slug) => ({
+    url: `${SITE_URL}/library/${slug}`,
+    lastModified: new Date(),
+    changeFrequency: 'monthly' as const,
+    priority: 0.5,
+  }));
+
+  return [...staticRoutes, ...blogRoutes, ...libraryItemRoutes];
 }

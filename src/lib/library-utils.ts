@@ -4,6 +4,13 @@ import {
   entryTimestamp,
   getLatestEntry,
 } from '@/data/library';
+import { libraryItemPath } from '@/lib/library-slug';
+
+/** Client-safe href for an item's solo page. */
+export function libraryItemHref(item: LibraryItem, entryIndex?: number | null): string {
+  const slug = item.slug ?? item.id;
+  return libraryItemPath(slug, entryIndex);
+}
 
 export interface EntryPresentation {
   title: string;

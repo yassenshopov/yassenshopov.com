@@ -3,9 +3,10 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { BookOpen, Clapperboard, Monitor, Upload, Loader2 } from 'lucide-react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { type LibraryEntry, type LibraryItem } from '@/data/library';
-import { resolveEntryPresentation } from '@/lib/library-utils';
+import { libraryItemHref, resolveEntryPresentation } from '@/lib/library-utils';
 import TierBadge from './TierBadge';
 import LibraryCoverDeck from './LibraryCoverDeck';
 
@@ -13,7 +14,8 @@ interface LibraryItemCardProps {
   item: LibraryItem;
   /** Entry for this grid occurrence; drives per-engagement title/cover overrides. */
   entry?: LibraryEntry;
-  onItemClick: (item: LibraryItem) => void;
+  href?: string;
+  onItemClick?: (item: LibraryItem) => void;
 }
 
 // Temporary: drag-and-drop cover replacement, dev-only. Remove this block
@@ -34,7 +36,8 @@ function getFallbackIcon(type: LibraryItem['type']) {
   }
 }
 
-function LibraryItemCard({ item, entry, onItemClick }: LibraryItemCardProps) {
+function LibraryItemCard({ item, entry, href, onItemClick }: LibraryItemCardProps) {
+  const itemHref = href ?? libraryItemHref(item);
   const presentation = resolveEntryPresentation(item, entry);
   const showDeck = item.type === 'series' && (presentation.coverImages?.length ?? 0) >= 2;
   const [isDragOver, setIsDragOver] = useState(false);
@@ -167,16 +170,8 @@ function LibraryItemCard({ item, entry, onItemClick }: LibraryItemCardProps) {
       }
     : {};
 
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        if (isDragOver || isUploading) return;
-        onItemClick(item);
-      }}
-      {...dragHandlers}
-      className="group cursor-pointer text-left flex flex-col gap-3 rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-opacity"
-    >
+  const inner = (
+    <>
       <div
         style={coverColor ? { backgroundColor: coverColor } : undefined}
         className={`relative aspect-video w-full transition-colors duration-500 ${
@@ -232,7 +227,32 @@ function LibraryItemCard({ item, entry, onItemClick }: LibraryItemCardProps) {
         )}
         <TierBadge itemId={item.id} />
       </div>
-    </button>
+    </>
+  );
+
+  const className =
+    'group cursor-pointer text-left flex flex-col gap-3 rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-opacity';
+
+  if (onItemClick) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          if (isDragOver || isUploading) return;
+          onItemClick(item);
+        }}
+        {...dragHandlers}
+        className={className}
+      >
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <Link href={itemHref} {...dragHandlers} className={className}>
+      {inner}
+    </Link>
   );
 }
 
