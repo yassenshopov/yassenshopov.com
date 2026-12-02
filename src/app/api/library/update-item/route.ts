@@ -138,7 +138,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      if (hasIdPatch && newId !== id) {
+      if (hasIdPatch && newId !== undefined && newId !== id) {
         if (items.some((i) => i.id === newId)) {
           return jsonError(`another item already uses id "${newId}"`, 409);
         }

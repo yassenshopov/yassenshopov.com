@@ -304,10 +304,11 @@ export function LibraryItemPageView({
       ? displayItem.year
       : null;
   const description = displayItem.description?.trim() ?? '';
+  const isInProgress = status === 'in-progress';
   const showJournalMeta =
     tierId != null ||
     status !== 'completed' ||
-    (startedOn != null && status === 'in-progress') ||
+    (startedOn != null && isInProgress) ||
     releaseYear != null;
 
   return (
