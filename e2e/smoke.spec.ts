@@ -36,21 +36,16 @@ test.describe('critical paths', () => {
     await expect(page.getByText(/no books .*found|no .*found/i).first()).toBeVisible();
   });
 
-  test('library opens an item in a modal and closes it', async ({ page }) => {
+  test('library navigates into an item page from the grid', async ({ page }) => {
     await page.goto('/library');
-    // Each card is a button containing the work's title (an <h3>).
     const firstCard = page
-      .getByRole('button')
+      .getByRole('link')
       .filter({ has: page.getByRole('heading', { level: 3 }) })
       .first();
     await expect(firstCard).toBeVisible();
     await firstCard.click();
-
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/library\/.+/);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   });
 
   test('tier list loads and switches boards via the tabs', async ({ page }) => {
